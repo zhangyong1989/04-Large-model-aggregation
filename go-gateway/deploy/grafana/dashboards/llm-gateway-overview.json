@@ -1,0 +1,326 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "title": "📊 概览",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": { "thresholds": { "steps": [{ "color": "green", "value": null }] } }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "id": 1,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "当前 QPS",
+      "type": "stat",
+      "targets": [{
+        "expr": "sum(rate(llm_gateway_http_requests_total[1m]))",
+        "legendFormat": "QPS"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": { "unit": "none", "thresholds": { "steps": [{ "color": "green", "value": null }] } }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "id": 2,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "活跃请求",
+      "type": "stat",
+      "targets": [{
+        "expr": "llm_gateway_http_active_requests",
+        "legendFormat": "Active"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "thresholds": { "steps": [
+          { "color": "green", "value": null },
+          { "color": "yellow", "value": 0.95 },
+          { "color": "red", "value": 0.99 }
+        ] } }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "id": 3,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "成功率",
+      "type": "stat",
+      "targets": [{
+        "expr": "1 - (sum(rate(llm_gateway_http_requests_total{status=~\"5..\"}[5m])) / sum(rate(llm_gateway_http_requests_total[5m])))",
+        "legendFormat": "Success Rate"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": { "unit": "s", "thresholds": { "steps": [
+          { "color": "green", "value": null },
+          { "color": "yellow", "value": 5 },
+          { "color": "red", "value": 30 }
+        ] } }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+      "id": 4,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "P95 延迟",
+      "type": "stat",
+      "targets": [{
+        "expr": "histogram_quantile(0.95, sum(rate(llm_gateway_http_request_duration_seconds_bucket[5m])) by (le))",
+        "legendFormat": "P95"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": { "unit": "currencyCNY", "thresholds": { "steps": [{ "color": "blue", "value": null }] } }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "id": 5,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "累计成本 (今日)",
+      "type": "stat",
+      "targets": [{
+        "expr": "sum(increase(llm_gateway_request_cost_total[24h]))",
+        "legendFormat": "Cost"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": { "unit": "currencyCNY", "thresholds": { "steps": [{ "color": "green", "value": null }] } }
+      },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "id": 6,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "title": "累计收入 (今日)",
+      "type": "stat",
+      "targets": [{
+        "expr": "sum(increase(llm_gateway_request_revenue_total[24h]))",
+        "legendFormat": "Revenue"
+      }]
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "id": 101,
+      "title": "🤖 LLM 指标",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+      "id": 10,
+      "title": "请求速率 (按模型)",
+      "type": "timeseries",
+      "targets": [{
+        "expr": "sum(rate(llm_gateway_http_requests_total{path=\"/v1/chat/completions\"}[5m])) by (status)",
+        "legendFormat": "{{status}}"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+      "id": 11,
+      "title": "LLM 请求延迟 (按模型)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(llm_gateway_llm_request_duration_seconds_bucket[5m])) by (le, model))",
+          "legendFormat": "{{model}} P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(llm_gateway_llm_request_duration_seconds_bucket[5m])) by (le, model))",
+          "legendFormat": "{{model}} P95"
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum(rate(llm_gateway_llm_request_duration_seconds_bucket[5m])) by (le, model))",
+          "legendFormat": "{{model}} P99"
+        }
+      ]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+      "id": 12,
+      "title": "Token 吞吐量",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum(rate(llm_gateway_tokens_total{direction=\"input\"}[5m])) by (model)",
+          "legendFormat": "{{model}} input"
+        },
+        {
+          "expr": "sum(rate(llm_gateway_tokens_total{direction=\"output\"}[5m])) by (model)",
+          "legendFormat": "{{model}} output"
+        }
+      ]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "ms", "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+      "id": 13,
+      "title": "TTFT (首 Token 延迟)",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(llm_gateway_ttft_milliseconds_bucket[5m])) by (le, model))",
+          "legendFormat": "{{model}} P50"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(llm_gateway_ttft_milliseconds_bucket[5m])) by (le, model))",
+          "legendFormat": "{{model}} P95"
+        }
+      ]
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+      "id": 102,
+      "title": "💰 成本 & 计费",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "currencyCNY", "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
+      "id": 20,
+      "title": "成本趋势 (按供应商)",
+      "type": "timeseries",
+      "targets": [{
+        "expr": "sum(increase(llm_gateway_request_cost_total[1h])) by (provider)",
+        "legendFormat": "{{provider}}"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "currencyCNY", "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
+      "id": 21,
+      "title": "收入 vs 成本",
+      "type": "timeseries",
+      "targets": [
+        {
+          "expr": "sum(increase(llm_gateway_request_revenue_total[1h]))",
+          "legendFormat": "收入"
+        },
+        {
+          "expr": "sum(increase(llm_gateway_request_cost_total[1h]))",
+          "legendFormat": "成本"
+        }
+      ]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "currencyCNY" } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 31 },
+      "id": 22,
+      "title": "成本占比 (按模型)",
+      "type": "piechart",
+      "targets": [{
+        "expr": "sum(increase(llm_gateway_request_cost_total[24h])) by (model)",
+        "legendFormat": "{{model}}"
+      }],
+      "options": { "legend": { "placement": "right" } }
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "none" } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 31 },
+      "id": 23,
+      "title": "Token 用量分布 (按模型)",
+      "type": "piechart",
+      "targets": [{
+        "expr": "sum(increase(llm_gateway_tokens_total[24h])) by (model)",
+        "legendFormat": "{{model}}"
+      }],
+      "options": { "legend": { "placement": "right" } }
+    },
+    {
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 39 },
+      "id": 103,
+      "title": "🏥 供应商健康 & Fallback",
+      "type": "row"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 40 },
+      "id": 30,
+      "title": "供应商错误率",
+      "type": "timeseries",
+      "targets": [{
+        "expr": "sum(rate(llm_gateway_provider_errors_total[5m])) by (provider, error_type)",
+        "legendFormat": "{{provider}} ({{error_type}})"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": { "defaults": { "unit": "none", "custom": { "lineWidth": 2 } } },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 40 },
+      "id": 31,
+      "title": "Fallback 触发次数",
+      "type": "timeseries",
+      "targets": [{
+        "expr": "sum(rate(llm_gateway_fallback_total[5m])) by (from_model, to_model)",
+        "legendFormat": "{{from_model}} → {{to_model}}"
+      }]
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "thresholds": { "steps": [
+          { "color": "red", "value": null },
+          { "color": "yellow", "value": 0.9 },
+          { "color": "green", "value": 0.99 }
+        ] } }
+      },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 48 },
+      "id": 32,
+      "title": "供应商成功率",
+      "type": "timeseries",
+      "targets": [{
+        "expr": "1 - (sum(rate(llm_gateway_provider_errors_total[5m])) by (provider) / sum(rate(llm_gateway_http_requests_total{path=\"/v1/chat/completions\"}[5m])))",
+        "legendFormat": "{{provider}}"
+      }]
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["llm-gateway"],
+  "templating": {
+    "list": [
+      {
+        "current": { "selected": false, "text": "Prometheus", "value": "Prometheus" },
+        "hide": 0,
+        "includeAll": false,
+        "name": "DS_PROMETHEUS",
+        "query": "prometheus",
+        "type": "datasource"
+      }
+    ]
+  },
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "LLM Gateway 监控看板",
+  "uid": "llm-gateway-overview",
+  "version": 1
+}

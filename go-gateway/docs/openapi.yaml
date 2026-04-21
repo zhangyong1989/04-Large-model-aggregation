@@ -1,0 +1,741 @@
+openapi: 3.0.3
+info:
+  title: LLM Gateway API
+  description: |
+    多供应商 AI 模型聚合网关 API。
+    支持 OpenAI 兼容协议，集成智能路由、成本管控、A/B 实验等企业级功能。
+  version: 1.0.0
+  contact:
+    name: tennine
+
+servers:
+  - url: http://localhost:8080
+    description: Development
+
+tags:
+  - name: Chat
+    description: 对话补全 API (OpenAI 兼容)
+  - name: Models
+    description: 模型管理
+  - name: Files
+    description: 文件上传
+  - name: Auth
+    description: 管理员认证
+  - name: Tenants
+    description: 租户管理
+  - name: API Keys
+    description: API Key 管理
+  - name: Providers
+    description: 供应商管理
+  - name: Billing
+    description: 账单 & 用量
+  - name: Alerts
+    description: 告警规则
+  - name: Experiments
+    description: A/B 实验
+  - name: Content Filter
+    description: 内容安全过滤
+  - name: Webhooks
+    description: Webhook 配置
+  - name: Audit
+    description: 审计日志
+  - name: Cache
+    description: 语义缓存管理
+  - name: Health
+    description: 健康检查
+
+paths:
+  /healthz:
+    get:
+      tags: [Health]
+      summary: 存活检查
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+
+  /readyz:
+    get:
+      tags: [Health]
+      summary: 就绪检查
+      responses:
+        '200':
+          description: OK
+
+  /metrics:
+    get:
+      tags: [Health]
+      summary: Prometheus 指标
+      responses:
+        '200':
+          description: Prometheus text format
+
+  /v1/chat/completions:
+    post:
+      tags: [Chat]
+      summary: 对话补全 (兼容 OpenAI)
+      description: |
+        支持流式和非流式响应。自动路由到最佳供应商，含 fallback 重试。
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResponse'
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE stream (when stream=true)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          description: 预算超限
+        '429':
+          description: 限流
+
+  /v1/models:
+    get:
+      tags: [Models]
+      summary: 列出可用模型
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 模型列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Model'
+
+  /v1/files/upload:
+    post:
+      tags: [Files]
+      summary: 上传文件
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: 上传成功，返回 data URI
+
+  /v1/files/from-url:
+    post:
+      tags: [Files]
+      summary: 从 URL 获取文件
+      security:
+        - BearerAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url: { type: string, format: uri }
+      responses:
+        '200':
+          description: 获取成功，返回 data URI
+
+  # ========== Admin API ==========
+
+  /admin/v1/login:
+    post:
+      tags: [Auth]
+      summary: 管理员登录
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '200':
+          description: 登录成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  user:
+                    $ref: '#/components/schemas/AdminUser'
+
+  /admin/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: 当前用户信息
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 用户信息
+
+  /admin/v1/auth/password:
+    put:
+      tags: [Auth]
+      summary: 修改密码
+      security:
+        - AdminAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                old_password: { type: string }
+                new_password: { type: string }
+      responses:
+        '200':
+          description: 修改成功
+
+  /admin/v1/users:
+    get:
+      tags: [Auth]
+      summary: 用户列表 (admin)
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 用户列表
+    post:
+      tags: [Auth]
+      summary: 创建用户 (admin)
+      security:
+        - AdminAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+                display_name: { type: string }
+                role: { type: string, enum: [super_admin, admin, operator, viewer] }
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/tenants:
+    get:
+      tags: [Tenants]
+      summary: 租户列表
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 租户列表
+    post:
+      tags: [Tenants]
+      summary: 创建租户
+      security:
+        - AdminAuth: []
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/tenants/{id}:
+    get:
+      tags: [Tenants]
+      summary: 获取租户详情
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 租户详情
+
+  /admin/v1/tenants/{id}/budget:
+    put:
+      tags: [Tenants]
+      summary: 更新租户预算
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 更新成功
+
+  /admin/v1/tenants/{id}/keys:
+    get:
+      tags: [API Keys]
+      summary: 获取租户 API Key 列表
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Key 列表
+    post:
+      tags: [API Keys]
+      summary: 创建 API Key
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/providers:
+    get:
+      tags: [Providers]
+      summary: 供应商列表
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 供应商列表
+    post:
+      tags: [Providers]
+      summary: 创建供应商
+      security:
+        - AdminAuth: []
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/models:
+    get:
+      tags: [Models]
+      summary: 模型列表 (管理端)
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 模型列表
+
+  /admin/v1/billing/summary:
+    get:
+      tags: [Billing]
+      summary: 账单汇总
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: year_month
+          in: query
+          schema: { type: string, example: "2026-04" }
+      responses:
+        '200':
+          description: 账单数据
+
+  /admin/v1/billing/usage:
+    get:
+      tags: [Billing]
+      summary: 用量明细
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 用量数据
+
+  /admin/v1/dashboard/metrics:
+    get:
+      tags: [Billing]
+      summary: 仪表板指标
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 仪表板数据
+
+  /admin/v1/alerts:
+    get:
+      tags: [Alerts]
+      summary: 告警规则列表
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 规则列表
+    post:
+      tags: [Alerts]
+      summary: 创建告警规则
+      security:
+        - AdminAuth: []
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/alerts/{id}:
+    put:
+      tags: [Alerts]
+      summary: 更新告警规则
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 更新成功
+    delete:
+      tags: [Alerts]
+      summary: 删除告警规则
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 删除成功
+
+  /admin/v1/alerts/history:
+    get:
+      tags: [Alerts]
+      summary: 告警历史
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 历史列表
+
+  /admin/v1/experiments:
+    get:
+      tags: [Experiments]
+      summary: A/B 实验列表
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [draft, running, paused, completed] }
+      responses:
+        '200':
+          description: 实验列表
+    post:
+      tags: [Experiments]
+      summary: 创建 A/B 实验
+      security:
+        - AdminAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ABExperiment'
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/experiments/{id}/status:
+    put:
+      tags: [Experiments]
+      summary: 更新实验状态
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: { type: string, enum: [running, paused, completed] }
+      responses:
+        '200':
+          description: 更新成功
+
+  /admin/v1/experiments/{id}/results:
+    get:
+      tags: [Experiments]
+      summary: 实验结果
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 结果数据
+
+  /admin/v1/content-filters:
+    get:
+      tags: [Content Filter]
+      summary: 内容过滤规则列表
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 规则列表
+    post:
+      tags: [Content Filter]
+      summary: 创建过滤规则
+      security:
+        - AdminAuth: []
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/content-filters/{id}:
+    put:
+      tags: [Content Filter]
+      summary: 更新过滤规则
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 更新成功
+    delete:
+      tags: [Content Filter]
+      summary: 删除过滤规则
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 删除成功
+
+  /admin/v1/webhooks:
+    get:
+      tags: [Webhooks]
+      summary: Webhook 列表
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: Webhook 列表
+    post:
+      tags: [Webhooks]
+      summary: 创建 Webhook
+      security:
+        - AdminAuth: []
+      responses:
+        '201':
+          description: 创建成功
+
+  /admin/v1/webhooks/{id}:
+    put:
+      tags: [Webhooks]
+      summary: 更新 Webhook
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 更新成功
+    delete:
+      tags: [Webhooks]
+      summary: 删除 Webhook
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: 删除成功
+
+  /admin/v1/audit-logs:
+    get:
+      tags: [Audit]
+      summary: 审计日志
+      security:
+        - AdminAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: page_size
+          in: query
+          schema: { type: integer, default: 20 }
+        - name: action
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: 审计日志列表
+
+  /admin/v1/cache/stats:
+    get:
+      tags: [Cache]
+      summary: 缓存统计
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 缓存统计数据
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total_entries: { type: integer }
+                  total_hits: { type: integer }
+
+  /admin/v1/cache:
+    delete:
+      tags: [Cache]
+      summary: 清空缓存
+      security:
+        - AdminAuth: []
+      responses:
+        '200':
+          description: 缓存已清空
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: 租户 API Key
+    AdminAuth:
+      type: http
+      scheme: bearer
+      description: JWT Token 或静态 Admin Token
+
+  schemas:
+    ChatRequest:
+      type: object
+      required: [model, messages]
+      properties:
+        model:
+          type: string
+          example: gpt-4o
+        messages:
+          type: array
+          items:
+            type: object
+            properties:
+              role: { type: string, enum: [system, user, assistant] }
+              content: { type: string }
+        stream: { type: boolean, default: false }
+        max_tokens: { type: integer }
+        temperature: { type: number, minimum: 0, maximum: 2 }
+
+    ChatResponse:
+      type: object
+      properties:
+        id: { type: string }
+        object: { type: string, example: chat.completion }
+        model: { type: string }
+        choices:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              message:
+                type: object
+                properties:
+                  role: { type: string }
+                  content: { type: string }
+              finish_reason: { type: string }
+        usage:
+          type: object
+          properties:
+            prompt_tokens: { type: integer }
+            completion_tokens: { type: integer }
+            total_tokens: { type: integer }
+
+    Model:
+      type: object
+      properties:
+        id: { type: string }
+        object: { type: string }
+        owned_by: { type: string }
+
+    AdminUser:
+      type: object
+      properties:
+        id: { type: integer }
+        username: { type: string }
+        display_name: { type: string }
+        role: { type: string }
+
+    ABExperiment:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        variants: { type: string, description: 'JSON: {"model_a": 50, "model_b": 50}' }
+        model_filter: { type: string }
+        tenant_id: { type: integer }
+
+  responses:
+    BadRequest:
+      description: 请求参数错误
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  message: { type: string }
+                  type: { type: string }
+    Unauthorized:
+      description: 认证失败

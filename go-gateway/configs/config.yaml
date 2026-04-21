@@ -1,0 +1,32 @@
+server:
+  addr: ":8080"
+  read_timeout: 30s
+  write_timeout: 120s
+  idle_timeout: 120s
+
+database:
+  dsn: "postgres://gateway:gateway123@localhost:5432/llm_gateway?sslmode=disable"
+  max_open_conns: 50
+  max_idle_conns: 10
+  conn_max_lifetime: 30m
+
+redis:
+  addr: "localhost:6379"
+  password: ""
+  db: 0
+  pool_size: 100
+
+router:
+  default_strategy: "direct"
+  timeout:
+    connect: 5s
+    total: 120s
+
+rate_limit:
+  global_rpm: 10000
+  default_tenant_rpm: 60
+  default_key_rpm: 60
+
+logging:
+  level: "info"
+  format: "json"

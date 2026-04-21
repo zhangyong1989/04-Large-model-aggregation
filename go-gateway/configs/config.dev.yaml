@@ -1,0 +1,106 @@
+server:
+  addr: ":8080"
+  read_timeout: 30s
+  write_timeout: 120s
+  idle_timeout: 120s
+
+database:
+  dsn: "postgres://gateway:gateway123@localhost:5432/llm_gateway?sslmode=disable"
+  max_open_conns: 20
+  max_idle_conns: 5
+  conn_max_lifetime: 30m
+
+redis:
+  addr: "localhost:6379"
+  password: "123456"
+  db: 0
+  pool_size: 50
+
+router:
+  default_strategy: "balanced"
+  timeout:
+    connect: 5s
+    total: 120s
+  health_check:
+    enabled: true
+    interval_sec: 30
+    degrade_on_fail: 2
+    recover_on_ok: 3
+    base_cooldown_sec: 10
+    success_rate_min: 0.95
+  model_aliases:
+    best:
+      candidates: ["gpt-4o", "claude-sonnet-4-20250514", "gemini-2.5-pro"]
+      strategy: "quality"
+    cheapest:
+      candidates: ["deepseek-chat", "gpt-4o-mini", "gemini-2.0-flash"]
+      strategy: "cost"
+    fastest:
+      candidates: ["gpt-4o-mini", "gemini-2.5-flash", "deepseek-chat"]
+      strategy: "latency"
+    gpt4:
+      candidates: ["gpt-4o"]
+      strategy: ""
+  equivalence_groups:
+    tier1_chat: ["gpt-4o", "claude-sonnet-4-20250514", "gemini-2.5-pro"]
+    tier2_chat: ["gpt-4o-mini", "gemini-2.5-flash", "deepseek-chat"]
+  fallback_chains:
+    "gpt-4o": ["gpt-4o", "claude-sonnet-4-20250514", "gemini-2.5-pro"]
+    "gpt-4o-mini": ["gpt-4o-mini", "gemini-2.5-flash", "deepseek-chat"]
+    "claude-sonnet-4-20250514": ["claude-sonnet-4-20250514", "gpt-4o", "gemini-2.5-pro"]
+    "gemini-2.5-pro": ["gemini-2.5-pro", "gpt-4o", "claude-sonnet-4-20250514"]
+    "gemini-2.5-flash": ["gemini-2.5-flash", "gpt-4o-mini", "deepseek-chat"]
+    "gemini-2.0-flash": ["gemini-2.0-flash", "gemini-2.5-flash", "gpt-4o-mini"]
+  strategy_weights:
+    quality: 0.4
+    cost: 0.3
+    latency: 0.2
+    avail: 0.1
+  max_fallbacks: 3
+
+rate_limit:
+  global_rpm: 10000
+  default_tenant_rpm: 120
+  default_key_rpm: 120
+
+billing:
+  enabled: true
+  markup_rate: 1.5
+
+admin:
+  token: "admin-secret-token-change-me"
+
+metrics:
+  enabled: true
+
+alert:
+  enabled: true
+  interval_sec: 60
+
+multimodal:
+  max_file_size: 20971520   # 20MB
+  max_body_size: 26214400   # 25MB
+
+semantic_cache:
+  enabled: false             # 需要 pgvector 扩展，默认关闭
+  similarity_threshold: 0.95
+  ttl_seconds: 3600          # 1 小时
+  max_entries: 10000
+
+content_filter:
+  enabled: true
+  action: "block"            # block / log / warn
+
+webhook:
+  enabled: false
+  urls: []
+  timeout_sec: 10
+  max_retries: 3
+
+jwt:
+  secret: "llm-gateway-jwt-secret-change-me"
+  expire_hour: 24
+
+logging:
+  level: "debug"
+  format: "console"

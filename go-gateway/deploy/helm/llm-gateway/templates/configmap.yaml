@@ -1,0 +1,70 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "llm-gateway.fullname" . }}-config
+  labels:
+    {{- include "llm-gateway.labels" . | nindent 4 }}
+data:
+  config.yaml: |
+    server:
+      addr: "{{ .Values.gateway.server.addr }}"
+      read_timeout: {{ .Values.gateway.server.readTimeout }}
+      write_timeout: {{ .Values.gateway.server.writeTimeout }}
+      idle_timeout: {{ .Values.gateway.server.idleTimeout }}
+
+    database:
+      dsn: "${DATABASE_DSN}"
+      max_open_conns: 25
+      max_idle_conns: 10
+      conn_max_lifetime: 300s
+
+    redis:
+      {{- if .Values.redis.enabled }}
+      addr: "{{ .Release.Name }}-redis-master:6379"
+      {{- else }}
+      addr: "${REDIS_ADDR}"
+      {{- end }}
+      password: ""
+      db: 0
+      pool_size: 20
+
+    router:
+      default_strategy: {{ .Values.gateway.router.defaultStrategy }}
+      max_fallbacks: {{ .Values.gateway.router.maxFallbacks }}
+      health_check:
+        enabled: {{ .Values.gateway.router.healthCheck.enabled }}
+        interval_sec: {{ .Values.gateway.router.healthCheck.intervalSec }}
+        degrade_on_fail: {{ .Values.gateway.router.healthCheck.degradeOnFail }}
+        recover_on_ok: {{ .Values.gateway.router.healthCheck.recoverOnOk }}
+      strategy_weights:
+        quality: {{ .Values.gateway.router.strategyWeights.quality }}
+        cost: {{ .Values.gateway.router.strategyWeights.cost }}
+        latency: {{ .Values.gateway.router.strategyWeights.latency }}
+        avail: {{ .Values.gateway.router.strategyWeights.avail }}
+
+    rate_limit:
+      global_rpm: {{ .Values.gateway.rateLimit.globalRpm }}
+      default_tenant_rpm: {{ .Values.gateway.rateLimit.defaultTenantRpm }}
+      default_key_rpm: {{ .Values.gateway.rateLimit.defaultKeyRpm }}
+
+    billing:
+      enabled: {{ .Values.gateway.billing.enabled }}
+      markup_rate: {{ .Values.gateway.billing.markupRate }}
+
+    admin:
+      token: "${ADMIN_TOKEN}"
+
+    metrics:
+      enabled: {{ .Values.gateway.metrics.enabled }}
+
+    alert:
+      enabled: {{ .Values.gateway.alert.enabled }}
+      interval_sec: {{ .Values.gateway.alert.intervalSec }}
+
+    multimodal:
+      max_file_size: {{ .Values.gateway.multimodal.maxFileSize }}
+      max_body_size: {{ .Values.gateway.multimodal.maxBodySize }}
+
+    logging:
+      level: {{ .Values.gateway.logging.level }}
+      format: {{ .Values.gateway.logging.format }}
