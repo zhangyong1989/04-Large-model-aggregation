@@ -1,0 +1,19 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Node
+node_modules/
+dist/
+.env
+.env.local
+
+# Go
+vendor/
+*.exe
+*.test
+
+# IDE
+.idea/
+.vscode/
