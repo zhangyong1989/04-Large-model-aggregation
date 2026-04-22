@@ -11,6 +11,12 @@ const router = createRouter({
       meta: { title: '登录', public: true },
     },
     {
+      path: '/playground',
+      name: 'Playground',
+      component: () => import('../pages/playground/Index.vue'),
+      meta: { title: 'Playground', public: true },
+    },
+    {
       path: '/',
       component: AdminLayout,
       redirect: '/dashboard',
