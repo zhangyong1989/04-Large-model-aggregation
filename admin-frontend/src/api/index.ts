@@ -83,6 +83,18 @@ export const billingUsage = (params: Record<string, unknown>) =>
 export const dashboardMetrics = (yearMonth?: string) =>
   api.get('/dashboard/metrics', { params: { year_month: yearMonth } })
 
+export const dashboardRealtime = () =>
+  api.get('/dashboard/realtime')
+
+export const dashboardTrend = (days = 7) =>
+  api.get('/dashboard/trend', { params: { days } })
+
+export const providersHealth = () =>
+  api.get('/providers/health')
+
+export const recentAlerts = (limit = 5) =>
+  api.get('/dashboard/alerts', { params: { limit } })
+
 // ---- Alert ----
 export const listAlertRules = (page = 1, pageSize = 20) =>
   api.get('/alerts', { params: { page, page_size: pageSize } })
@@ -182,5 +194,9 @@ export const getCacheStats = () =>
 
 export const purgeCache = () =>
   api.delete('/cache')
+
+// ---- AI Chat Assistant ----
+export const aiChatModels = () =>
+  api.get('/ai/models')
 
 export default api

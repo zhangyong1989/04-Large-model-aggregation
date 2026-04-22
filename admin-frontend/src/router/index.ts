@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import AdminLayout from '../layouts/AdminLayout.vue'
+import NewLayout from '../layouts/NewLayout.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -18,7 +18,7 @@ const router = createRouter({
     },
     {
       path: '/',
-      component: AdminLayout,
+      component: NewLayout,
       redirect: '/dashboard',
       children: [
         {

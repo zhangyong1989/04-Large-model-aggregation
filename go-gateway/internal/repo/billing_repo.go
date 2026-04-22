@@ -1,6 +1,8 @@
 package repo
 
 import (
+	"time"
+
 	"llm-gateway/internal/model"
 
 	"gorm.io/gorm"
@@ -106,4 +108,37 @@ func (r *BillingRepo) GetTopModels(yearMonth string, limit int) ([]ModelUsage, e
 		Limit(limit).
 		Scan(&results).Error
 	return results, err
+}
+
+// DailyTrend 按日统计趋势（最近 N 天）
+type DailyTrend struct {
+	Date          string  `json:"date"`
+	TotalRequests int64   `json:"total_requests"`
+	TotalCost     float64 `json:"total_cost"`
+	TotalTokens   int64   `json:"total_tokens"`
+}
+
+func (r *BillingRepo) GetDailyTrend(days int) ([]DailyTrend, error) {
+	var results []DailyTrend
+	err := r.db.Model(&model.BillingMonthly{}).
+		Select(`TO_CHAR(updated_at, 'YYYY-MM-DD') as date,
+				SUM(total_requests) as total_requests,
+				SUM(total_cost) as total_cost,
+				SUM(total_input_tokens + total_output_tokens) as total_tokens`).
+		Where("updated_at >= NOW() - INTERVAL '1 day' * ?", days).
+		Group("TO_CHAR(updated_at, 'YYYY-MM-DD')").
+		Order("date ASC").
+		Scan(&results).Error
+	return results, err
+}
+
+// GetPreviousMonthSummary returns summary for last month for trend comparison
+func (r *BillingRepo) GetPreviousMonthSummary(yearMonth string) (*DashboardSummary, error) {
+	// Parse current month and go back one month
+	t, err := time.Parse("2006-01", yearMonth)
+	if err != nil {
+		return nil, err
+	}
+	prevMonth := t.AddDate(0, -1, 0).Format("2006-01")
+	return r.GetDashboardSummary(prevMonth)
 }

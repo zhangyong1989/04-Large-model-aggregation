@@ -3,8 +3,10 @@ import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { adminLogin } from '../../api'
+import { useAuthStore } from '../../stores/auth'
 
 const router = useRouter()
+const auth = useAuthStore()
 const loading = ref(false)
 const form = reactive({ username: '', password: '' })
 
@@ -16,7 +18,7 @@ const handleLogin = async () => {
   loading.value = true
   try {
     const { data } = await adminLogin(form.username, form.password)
-    localStorage.setItem('token', data.token)
+    auth.setToken(data.token)
     ElMessage.success('登录成功')
     router.push('/')
   } catch {
@@ -31,7 +33,9 @@ const handleLogin = async () => {
   <div class="login-wrapper">
     <div class="login-card">
       <div class="login-header">
-        <el-icon size="32" color="#409eff"><Cpu /></el-icon>
+        <div class="login-logo">
+          <el-icon :size="28" color="#fff"><Cpu /></el-icon>
+        </div>
         <h2>LLM Gateway</h2>
         <p>管理平台</p>
       </div>
@@ -77,26 +81,42 @@ const handleLogin = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #a78bfa 100%);
 }
 .login-card {
   width: 400px;
   padding: 40px;
-  background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(20px);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.12);
 }
 .login-header {
   text-align: center;
   margin-bottom: 32px;
 }
+.login-logo {
+  width: 56px;
+  height: 56px;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 16px;
+  box-shadow: 0 4px 16px rgba(99, 102, 241, 0.3);
+}
 .login-header h2 {
-  margin: 12px 0 4px;
+  margin: 0 0 4px;
   font-size: 24px;
-  color: #303133;
+  font-weight: 700;
+  background: linear-gradient(135deg, var(--color-primary), #8b5cf6);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 .login-header p {
-  color: #909399;
+  color: var(--color-text-secondary);
   font-size: 14px;
   margin: 0;
 }

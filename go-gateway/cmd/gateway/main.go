@@ -227,10 +227,14 @@ func main() {
 	admin.POST("/models", adminModelH.CreateModel)
 	admin.PUT("/models/:id", adminModelH.UpdateModel)
 
-	adminBillingH := handler.NewAdminBillingHandler(billingRepo, logRepo)
+	adminBillingH := handler.NewAdminBillingHandler(billingRepo, logRepo, providerRepo, alertHistoryRepo)
 	admin.GET("/billing/summary", adminBillingH.BillingSummary)
 	admin.GET("/billing/usage", adminBillingH.BillingUsage)
 	admin.GET("/dashboard/metrics", adminBillingH.DashboardMetrics)
+	admin.GET("/dashboard/realtime", adminBillingH.DashboardRealtime)
+	admin.GET("/dashboard/trend", adminBillingH.DashboardTrend)
+	admin.GET("/dashboard/alerts", adminBillingH.RecentAlerts)
+	admin.GET("/providers/health", adminBillingH.ProvidersHealth)
 
 	adminAlertH := handler.NewAdminAlertHandler(alertRuleRepo, alertHistoryRepo)
 	admin.GET("/alerts", adminAlertH.ListRules)
@@ -279,6 +283,11 @@ func main() {
 	adminCacheH := handler.NewAdminCacheHandler(cacheSvc)
 	admin.GET("/cache/stats", adminCacheH.CacheStats)
 	admin.DELETE("/cache", adminCacheH.PurgeCache)
+
+	// Admin AI Chat Assistant
+	adminAIChatH := handler.NewAdminAIChatHandler(engine, modelRepo, logger)
+	admin.POST("/ai/chat", adminAIChatH.Chat)
+	admin.GET("/ai/models", adminAIChatH.AvailableModels)
 
 	logger.Info("admin API routes registered")
 
