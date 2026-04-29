@@ -89,6 +89,9 @@ func main() {
 	contentFilterRepo := repo.NewContentFilterRepo(db)
 	webhookConfigRepo := repo.NewWebhookConfigRepo(db)
 	auditLogRepo := repo.NewAuditLogRepo(db)
+	ipRuleRepo := repo.NewIPRuleRepo(db)
+	promptGuardRuleRepo := repo.NewPromptGuardRuleRepo(db)
+	promptGuardLogRepo := repo.NewPromptGuardLogRepo(db)
 
 	// --- Provider Registry ---
 	registry := provider.NewRegistry()
@@ -144,8 +147,25 @@ func main() {
 	// --- Phase 5: Webhook Service ---
 	webhookSvc := service.NewWebhookService(webhookConfigRepo, cfg.Webhook, logger)
 
+	// --- Security S2: Prompt Guard Service ---
+	var promptGuardSvc *service.PromptGuardService
+	if cfg.Security.PromptGuard.Enabled {
+		promptGuardSvc = service.NewPromptGuardService(promptGuardRuleRepo, promptGuardLogRepo, logger)
+		logger.Info("prompt guard service enabled")
+	}
+
+	// --- Security S2: IP Access Middleware ---
+	var ipAccess *middleware.IPAccessMiddleware
+	if cfg.Security.IPAccess.Enabled {
+		ipAccess = middleware.NewIPAccessMiddleware(ipRuleRepo, logger)
+		logger.Info("ip access control enabled")
+	}
+
 	// --- Service ---
 	chatSvc := service.NewChatService(engine, logRepo, budgetSvc, billingSvc, alertSvc, abSvc, cacheSvc, filterSvc, webhookSvc, logger)
+	if promptGuardSvc != nil {
+		chatSvc.SetPromptGuard(promptGuardSvc)
+	}
 
 	// --- Rate Limiter ---
 	rateLimiter := middleware.NewRateLimiter(rdb, &cfg.RateLimit)
@@ -156,7 +176,8 @@ func main() {
 	}
 	r := gin.New()
 	r.Use(middleware.Recovery(logger))
-	r.Use(middleware.CORS())
+	r.Use(middleware.SecurityHeaders())
+	r.Use(middleware.CORS(&cfg.Security.CORS))
 	r.Use(middleware.Logger(logger))
 	if cfg.Metrics.Enabled {
 		r.Use(middleware.Metrics())
@@ -175,6 +196,11 @@ func main() {
 	api := r.Group("/v1")
 	api.Use(middleware.Auth(db))
 	api.Use(rateLimiter.Middleware())
+
+	// Security S2: IP access control (tenant-level, after Auth extracts tenant)
+	if ipAccess != nil {
+		api.Use(ipAccess.TenantMiddleware())
+	}
 
 	// 多模态请求体大小限制
 	maxBody := cfg.Multimodal.MaxBodySize
@@ -200,11 +226,14 @@ func main() {
 	// --- Admin API routes ---
 	// 公开登录端点
 	adminAuthH := handler.NewAdminAuthHandler(adminUserRepo, auditLogRepo, cfg.JWT.Secret, cfg.JWT.ExpireHour)
+	loginGuard := service.NewLoginGuard(rdb, &cfg.Security.Login)
+	adminAuthH.SetLoginGuard(loginGuard)
+	adminAuthH.SetRedis(rdb)
 	r.POST("/admin/v1/login", adminAuthH.Login)
 
 	// 需要认证的 admin 路由
 	admin := r.Group("/admin/v1")
-	admin.Use(middleware.JWTAuth(cfg.JWT.Secret, cfg.Admin.Token))
+	admin.Use(middleware.JWTAuth(cfg.JWT.Secret, cfg.Admin.Token, rdb))
 
 	adminTenantH := handler.NewAdminTenantHandler(tenantRepo, budgetRepo)
 	admin.POST("/tenants", adminTenantH.CreateTenant)
@@ -256,6 +285,8 @@ func main() {
 	// Phase 5: Auth & User Management
 	admin.GET("/auth/me", adminAuthH.GetCurrentUser)
 	admin.PUT("/auth/password", adminAuthH.ChangePassword)
+	admin.POST("/auth/refresh", adminAuthH.RefreshToken)
+	admin.POST("/auth/logout", adminAuthH.Logout)
 	admin.GET("/users", middleware.RequireRole("admin"), adminAuthH.ListUsers)
 	admin.POST("/users", middleware.RequireRole("admin"), adminAuthH.CreateUser)
 	admin.PUT("/users/:id", middleware.RequireRole("admin"), adminAuthH.UpdateUser)
@@ -278,6 +309,27 @@ func main() {
 	// Phase 5: Audit Log
 	adminAuditH := handler.NewAdminAuditHandler(auditLogRepo)
 	admin.GET("/audit-logs", adminAuditH.ListAuditLogs)
+
+	// Security S2: IP Rule Management
+	if ipAccess != nil {
+		adminIPH := handler.NewAdminIPRuleHandler(ipRuleRepo, ipAccess)
+		admin.GET("/ip-rules", adminIPH.ListRules)
+		admin.POST("/ip-rules", adminIPH.CreateRule)
+		admin.PUT("/ip-rules/:id", adminIPH.UpdateRule)
+		admin.DELETE("/ip-rules/:id", adminIPH.DeleteRule)
+		admin.POST("/ip-rules/batch-import", adminIPH.BatchImport)
+	}
+
+	// Security S2: Prompt Guard Management
+	if promptGuardSvc != nil {
+		adminPGH := handler.NewAdminPromptGuardHandler(promptGuardRuleRepo, promptGuardLogRepo, promptGuardSvc)
+		admin.GET("/prompt-guard/rules", adminPGH.ListRules)
+		admin.POST("/prompt-guard/rules", adminPGH.CreateRule)
+		admin.PUT("/prompt-guard/rules/:id", adminPGH.UpdateRule)
+		admin.DELETE("/prompt-guard/rules/:id", adminPGH.DeleteRule)
+		admin.GET("/prompt-guard/logs", adminPGH.ListLogs)
+		admin.GET("/prompt-guard/stats", adminPGH.Stats)
+	}
 
 	// Phase 5: Cache Management
 	adminCacheH := handler.NewAdminCacheHandler(cacheSvc)

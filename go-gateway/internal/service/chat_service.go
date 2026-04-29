@@ -16,16 +16,17 @@ import (
 )
 
 type ChatService struct {
-	engine      *router.Engine
-	logRepo     *repo.LogRepo
-	budgetSvc   *BudgetService
-	billingSvc  *BillingService
-	alertSvc    *AlertService
-	abSvc       *ABService
-	cacheSvc    *SemanticCacheService
-	filterSvc   *ContentFilterService
-	webhookSvc  *WebhookService
-	logger      *zap.Logger
+	engine         *router.Engine
+	logRepo        *repo.LogRepo
+	budgetSvc      *BudgetService
+	billingSvc     *BillingService
+	alertSvc       *AlertService
+	abSvc          *ABService
+	cacheSvc       *SemanticCacheService
+	filterSvc      *ContentFilterService
+	webhookSvc     *WebhookService
+	promptGuardSvc *PromptGuardService
+	logger         *zap.Logger
 }
 
 func NewChatService(engine *router.Engine, logRepo *repo.LogRepo, budgetSvc *BudgetService, billingSvc *BillingService, alertSvc *AlertService, abSvc *ABService, cacheSvc *SemanticCacheService, filterSvc *ContentFilterService, webhookSvc *WebhookService, logger *zap.Logger) *ChatService {
@@ -43,9 +44,37 @@ func NewChatService(engine *router.Engine, logRepo *repo.LogRepo, budgetSvc *Bud
 	}
 }
 
+// SetPromptGuard 设置 Prompt 注入检测服务（可选）
+func (s *ChatService) SetPromptGuard(svc *PromptGuardService) {
+	s.promptGuardSvc = svc
+}
+
 // ChatCompletion Phase 3 非流式调用：预算检查 + 智能路由 + Fallback + 计费
 func (s *ChatService) ChatCompletion(ctx context.Context, req *provider.ChatRequest, tenantID int64, apiKeyID int64, clientIP, userAgent string) (*provider.ChatResponse, error) {
 	tenantStrategy := middleware.GetTenantStrategy(ctx)
+
+	// Security S2: Prompt 注入检测（在内容过滤之前）
+	if s.promptGuardSvc != nil {
+		result := s.promptGuardSvc.Check(req.Messages, tenantID, apiKeyID, clientIP)
+		if result.Action == "block" {
+			return nil, fmt.Errorf("request blocked: prompt injection detected (score: %d)", result.MaxScore)
+		}
+		if result.Action == "defend" {
+			hasSystem := false
+			for i, m := range req.Messages {
+				if m.Role == "system" {
+					if s, ok := m.Content.(string); ok {
+						req.Messages[i].Content = s + "\n\n" + result.DefendPrompt
+					}
+					hasSystem = true
+					break
+				}
+			}
+			if !hasSystem {
+				req.Messages = append([]provider.Message{{Role: "system", Content: result.DefendPrompt}}, req.Messages...)
+			}
+		}
+	}
 
 	// Phase 5: 内容安全过滤
 	if s.filterSvc != nil {
@@ -169,6 +198,29 @@ func (s *ChatService) ChatCompletion(ctx context.Context, req *provider.ChatRequ
 // ChatCompletionStream Phase 3 流式调用：预算检查 + 智能路由 + Fallback + 计费
 func (s *ChatService) ChatCompletionStream(ctx context.Context, req *provider.ChatRequest, tenantID int64, apiKeyID int64, clientIP, userAgent string) (<-chan provider.StreamEvent, error) {
 	tenantStrategy := middleware.GetTenantStrategy(ctx)
+
+	// Security S2: Prompt 注入检测（流式）
+	if s.promptGuardSvc != nil {
+		result := s.promptGuardSvc.Check(req.Messages, tenantID, apiKeyID, clientIP)
+		if result.Action == "block" {
+			return nil, fmt.Errorf("request blocked: prompt injection detected (score: %d)", result.MaxScore)
+		}
+		if result.Action == "defend" {
+			hasSystem := false
+			for i, m := range req.Messages {
+				if m.Role == "system" {
+					if cs, ok := m.Content.(string); ok {
+						req.Messages[i].Content = cs + "\n\n" + result.DefendPrompt
+					}
+					hasSystem = true
+					break
+				}
+			}
+			if !hasSystem {
+				req.Messages = append([]provider.Message{{Role: "system", Content: result.DefendPrompt}}, req.Messages...)
+			}
+		}
+	}
 
 	// Phase 4: A/B 实验流量分配
 	var abExpID int64

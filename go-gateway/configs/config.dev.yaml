@@ -101,6 +101,20 @@ jwt:
   secret: "llm-gateway-jwt-secret-change-me"
   expire_hour: 24
 
+security:
+  cors:
+    allowed_origins: ["*"]          # 生产环境应限制为具体域名
+    max_age: 43200                  # 12 小时
+  login:
+    max_attempts_per_user: 5        # 同一用户 5 次失败后锁定
+    max_attempts_per_ip: 20         # 同一 IP 20 次失败后锁定
+    lockout_minutes: 30             # 锁定 30 分钟
+    window_minutes: 15              # 检测窗口 15 分钟
+  ip_access:
+    enabled: true                   # 启用 IP 访问控制
+  prompt_guard:
+    enabled: true                   # 启用 Prompt 注入检测
+
 logging:
   level: "debug"
   format: "console"

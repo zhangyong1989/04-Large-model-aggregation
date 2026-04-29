@@ -161,7 +161,7 @@ func (r *AuditLogRepo) Create(log *model.AuditLog) error {
 	return r.db.Create(log).Error
 }
 
-func (r *AuditLogRepo) List(page, pageSize int, action, resourceType string) ([]model.AuditLog, int64, error) {
+func (r *AuditLogRepo) List(page, pageSize int, action, resourceType, source, severity string) ([]model.AuditLog, int64, error) {
 	var list []model.AuditLog
 	var total int64
 
@@ -171,6 +171,12 @@ func (r *AuditLogRepo) List(page, pageSize int, action, resourceType string) ([]
 	}
 	if resourceType != "" {
 		q = q.Where("resource_type = ?", resourceType)
+	}
+	if source != "" {
+		q = q.Where("source = ?", source)
+	}
+	if severity != "" {
+		q = q.Where("severity = ?", severity)
 	}
 	q.Count(&total)
 

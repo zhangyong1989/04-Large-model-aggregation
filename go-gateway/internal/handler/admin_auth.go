@@ -1,23 +1,30 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 
 	"llm-gateway/internal/middleware"
 	"llm-gateway/internal/model"
 	"llm-gateway/internal/repo"
+	"llm-gateway/internal/service"
 )
 
 type AdminAuthHandler struct {
-	userRepo  *repo.AdminUserRepo
-	auditRepo *repo.AuditLogRepo
-	jwtSecret string
+	userRepo   *repo.AdminUserRepo
+	auditRepo  *repo.AuditLogRepo
+	jwtSecret  string
 	expireHour int
+	loginGuard *service.LoginGuard
+	rdb        *redis.Client
 }
 
 func NewAdminAuthHandler(userRepo *repo.AdminUserRepo, auditRepo *repo.AuditLogRepo, jwtSecret string, expireHour int) *AdminAuthHandler {
@@ -27,6 +34,16 @@ func NewAdminAuthHandler(userRepo *repo.AdminUserRepo, auditRepo *repo.AuditLogR
 		jwtSecret:  jwtSecret,
 		expireHour: expireHour,
 	}
+}
+
+// SetLoginGuard 设置登录防护（可选）
+func (h *AdminAuthHandler) SetLoginGuard(g *service.LoginGuard) {
+	h.loginGuard = g
+}
+
+// SetRedis 设置 Redis（用于 Token 黑名单）
+func (h *AdminAuthHandler) SetRedis(rdb *redis.Client) {
+	h.rdb = rdb
 }
 
 // Login 管理员登录
@@ -40,8 +57,25 @@ func (h *AdminAuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	ctx := c.Request.Context()
+	clientIP := c.ClientIP()
+
+	// 登录防暴力破解检查
+	if h.loginGuard != nil {
+		allowed, reason := h.loginGuard.CheckAllowed(ctx, req.Username, clientIP)
+		if !allowed {
+			h.writeAudit(0, "login_blocked", "", "", clientIP)
+			c.JSON(http.StatusTooManyRequests, gin.H{"error": reason})
+			return
+		}
+	}
+
 	user, err := h.userRepo.FindByUsername(req.Username)
 	if err != nil {
+		if h.loginGuard != nil {
+			h.loginGuard.RecordFailure(ctx, req.Username, clientIP)
+		}
+		h.writeAudit(0, "login_failed", "", req.Username, clientIP)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid username or password"})
 		return
 	}
@@ -51,8 +85,17 @@ func (h *AdminAuthHandler) Login(c *gin.Context) {
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		if h.loginGuard != nil {
+			h.loginGuard.RecordFailure(ctx, req.Username, clientIP)
+		}
+		h.writeAudit(user.ID, "login_failed", "", "", clientIP)
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid username or password"})
 		return
+	}
+
+	// 登录成功
+	if h.loginGuard != nil {
+		h.loginGuard.RecordSuccess(ctx, req.Username, clientIP)
 	}
 
 	token, err := middleware.GenerateJWT(h.jwtSecret, h.expireHour, user.ID, user.Username, user.Role, user.DisplayName)
@@ -61,13 +104,20 @@ func (h *AdminAuthHandler) Login(c *gin.Context) {
 		return
 	}
 
-	h.userRepo.UpdateLastLogin(user.ID)
+	// 生成 Refresh Token（有效期 7 天）
+	refreshToken, err := middleware.GenerateJWT(h.jwtSecret, 24*7, user.ID, user.Username, user.Role, user.DisplayName)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "generate refresh token failed"})
+		return
+	}
 
-	// 审计日志
-	h.writeAudit(user.ID, "login", "", "", c.ClientIP())
+	h.userRepo.UpdateLastLogin(user.ID)
+	h.writeAudit(user.ID, "login", "", "", clientIP)
 
 	c.JSON(http.StatusOK, gin.H{
-		"token": token,
+		"token":         token,
+		"refresh_token": refreshToken,
+		"expires_in":    h.expireHour * 3600,
 		"user": gin.H{
 			"id":           user.ID,
 			"username":     user.Username,
@@ -253,6 +303,100 @@ func (h *AdminAuthHandler) ChangePassword(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "password changed"})
+}
+
+// RefreshToken 刷新 Access Token
+func (h *AdminAuthHandler) RefreshToken(c *gin.Context) {
+	var req struct {
+		RefreshToken string `json:"refresh_token" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	// 检查 refresh token 是否在黑名单中
+	if h.isTokenBlacklisted(c.Request.Context(), req.RefreshToken) {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "token has been revoked"})
+		return
+	}
+
+	claims, err := middleware.ParseJWT(h.jwtSecret, req.RefreshToken)
+	if err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid or expired refresh token"})
+		return
+	}
+
+	// 确认用户仍然有效
+	user, err := h.userRepo.FindByID(claims.UserID)
+	if err != nil || user.Status != 1 {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "user account invalid"})
+		return
+	}
+
+	// 生成新的 access token
+	newToken, err := middleware.GenerateJWT(h.jwtSecret, h.expireHour, user.ID, user.Username, user.Role, user.DisplayName)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "generate token failed"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"token":      newToken,
+		"expires_in": h.expireHour * 3600,
+	})
+}
+
+// Logout 注销 Token
+func (h *AdminAuthHandler) Logout(c *gin.Context) {
+	tokenStr := middleware.ExtractBearerToken(c)
+	if tokenStr == "" {
+		c.JSON(http.StatusOK, gin.H{"message": "logged out"})
+		return
+	}
+
+	// 将当前 token 加入黑名单
+	h.blacklistToken(c.Request.Context(), tokenStr)
+
+	// 如果请求体中包含 refresh_token，也加入黑名单
+	var req struct {
+		RefreshToken string `json:"refresh_token"`
+	}
+	if c.ShouldBindJSON(&req) == nil && req.RefreshToken != "" {
+		h.blacklistToken(c.Request.Context(), req.RefreshToken)
+	}
+
+	userID := middleware.GetAdminUserID(c)
+	h.writeAudit(userID, "logout", "", "", c.ClientIP())
+
+	c.JSON(http.StatusOK, gin.H{"message": "logged out"})
+}
+
+// blacklistToken 将 token 加入 Redis 黑名单
+func (h *AdminAuthHandler) blacklistToken(ctx context.Context, tokenStr string) {
+	if h.rdb == nil {
+		return
+	}
+	claims, err := middleware.ParseJWT(h.jwtSecret, tokenStr)
+	if err != nil {
+		return
+	}
+	// TTL = token 剩余有效期
+	ttl := time.Until(claims.ExpiresAt.Time)
+	if ttl <= 0 {
+		return
+	}
+	key := fmt.Sprintf("jwt:blacklist:%s", tokenStr)
+	h.rdb.Set(ctx, key, "1", ttl)
+}
+
+// isTokenBlacklisted 检查 token 是否在黑名单
+func (h *AdminAuthHandler) isTokenBlacklisted(ctx context.Context, tokenStr string) bool {
+	if h.rdb == nil {
+		return false
+	}
+	key := fmt.Sprintf("jwt:blacklist:%s", tokenStr)
+	return h.rdb.Exists(ctx, key).Val() > 0
 }
 
 func (h *AdminAuthHandler) writeAudit(userID int64, action, resourceType, resourceID, ip string) {

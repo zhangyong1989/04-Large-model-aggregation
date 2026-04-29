@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
 )
 
 // JWTClaims JWT 声明
@@ -55,7 +56,12 @@ func ParseJWT(secret, tokenStr string) (*JWTClaims, error) {
 }
 
 // JWTAuth JWT 认证中间件 (兼容旧 AdminAuth 静态 token)
-func JWTAuth(jwtSecret string, adminToken string) gin.HandlerFunc {
+func JWTAuth(jwtSecret string, adminToken string, rdb ...*redis.Client) gin.HandlerFunc {
+	var redisClient *redis.Client
+	if len(rdb) > 0 {
+		redisClient = rdb[0]
+	}
+
 	return func(c *gin.Context) {
 		tokenStr := extractAdminToken(c)
 		if tokenStr == "" {
@@ -82,6 +88,17 @@ func JWTAuth(jwtSecret string, adminToken string) gin.HandlerFunc {
 			return
 		}
 
+		// 检查 Token 黑名单
+		if redisClient != nil {
+			key := "jwt:blacklist:" + tokenStr
+			if redisClient.Exists(c.Request.Context(), key).Val() > 0 {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+					"error": gin.H{"message": "Token has been revoked", "type": "authentication_error"},
+				})
+				return
+			}
+		}
+
 		claims, err := ParseJWT(jwtSecret, tokenStr)
 		if err != nil {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
@@ -95,6 +112,11 @@ func JWTAuth(jwtSecret string, adminToken string) gin.HandlerFunc {
 		c.Set("admin_role", claims.Role)
 		c.Next()
 	}
+}
+
+// ExtractBearerToken 提取 Bearer Token（公共方法，供 handler 使用）
+func ExtractBearerToken(c *gin.Context) string {
+	return extractAdminToken(c)
 }
 
 // RequireRole 角色权限检查中间件

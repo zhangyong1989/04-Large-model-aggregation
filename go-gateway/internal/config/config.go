@@ -18,6 +18,7 @@ type Config struct {
 	Webhook       WebhookConfig       `mapstructure:"webhook"`
 	JWT           JWTConfig           `mapstructure:"jwt"`
 	Logging       LoggingConfig       `mapstructure:"logging"`
+	Security      SecurityConfig      `mapstructure:"security"`
 }
 
 type ServerConfig struct {
@@ -113,4 +114,40 @@ type WebhookConfig struct {
 type JWTConfig struct {
 	Secret     string `mapstructure:"secret"`
 	ExpireHour int    `mapstructure:"expire_hour"`
+}
+
+// SecurityConfig 安全配置
+type SecurityConfig struct {
+	CORS        CORSConfig        `mapstructure:"cors"`
+	Login       LoginConfig       `mapstructure:"login"`
+	IPAccess    IPAccessConfig    `mapstructure:"ip_access"`
+	PromptGuard PromptGuardConfig `mapstructure:"prompt_guard"`
+}
+
+// CORSConfig CORS 跨域配置
+type CORSConfig struct {
+	AllowedOrigins   []string `mapstructure:"allowed_origins"`
+	AllowedMethods   []string `mapstructure:"allowed_methods"`
+	AllowedHeaders   []string `mapstructure:"allowed_headers"`
+	ExposeHeaders    []string `mapstructure:"expose_headers"`
+	AllowCredentials bool     `mapstructure:"allow_credentials"`
+	MaxAge           int      `mapstructure:"max_age"` // 秒
+}
+
+// LoginConfig 登录安全配置
+type LoginConfig struct {
+	MaxAttemptsPerUser int `mapstructure:"max_attempts_per_user"` // 默认 5
+	MaxAttemptsPerIP   int `mapstructure:"max_attempts_per_ip"`   // 默认 20
+	LockoutMinutes     int `mapstructure:"lockout_minutes"`       // 默认 30
+	WindowMinutes      int `mapstructure:"window_minutes"`        // 检测窗口（分钟），默认 15
+}
+
+// IPAccessConfig IP 访问控制配置
+type IPAccessConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
+// PromptGuardConfig Prompt 注入检测配置
+type PromptGuardConfig struct {
+	Enabled bool `mapstructure:"enabled"`
 }

@@ -139,8 +139,10 @@ func (h *AdminAuditHandler) ListAuditLogs(c *gin.Context) {
 	pageSize, _ := strconv.Atoi(c.DefaultQuery("page_size", "20"))
 	action := c.Query("action")
 	resourceType := c.Query("resource_type")
+	source := c.Query("source")
+	severity := c.Query("severity")
 
-	list, total, err := h.auditRepo.List(page, pageSize, action, resourceType)
+	list, total, err := h.auditRepo.List(page, pageSize, action, resourceType, source, severity)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

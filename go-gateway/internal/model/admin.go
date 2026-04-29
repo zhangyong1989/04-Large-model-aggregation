@@ -76,6 +76,10 @@ type AuditLog struct {
 	ResourceID   string    `json:"resource_id" gorm:"size:64"`
 	Detail       string    `json:"detail" gorm:"type:text"`
 	IPAddress    string    `json:"ip_address" gorm:"size:45"`
+	Source       string    `json:"source" gorm:"size:16;default:admin"`      // admin / api / system
+	Severity     string    `json:"severity" gorm:"size:8;default:info"`      // info / warn / critical
+	TenantID     *int64    `json:"tenant_id"`
+	Metadata     string    `json:"metadata,omitempty" gorm:"type:jsonb"`     // 扩展信息 JSON
 	CreatedAt    time.Time `json:"created_at"`
 }
 
